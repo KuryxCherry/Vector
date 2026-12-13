@@ -23,13 +23,16 @@
 
 #include "zygisk_next_api.h"
 
+#if !defined(__aarch64__)
+#error "Only arm64-v8a is supported"
+#endif
+
 extern "C" char **environ;
 
 namespace vector::native::dex2oat {
 
 namespace {
 
-constexpr const char *kWrapper32 = "/data/adb/modules/zygisk_vector/bin/dex2oat32";
 constexpr const char *kWrapper64 = "/data/adb/modules/zygisk_vector/bin/dex2oat64";
 constexpr const char *kMonitorDir = "/data/adb/lspd";
 constexpr const char *kMonitorPrefix = "dex2oat_monitor_";
@@ -184,18 +187,18 @@ bool Is64BitExecutable(const char *path, char *const argv[]) {
     return sizeof(void *) == 8;
 }
 
-bool WrapperMounted(const char *path, bool is64) {
+bool WrapperMounted(const char *path) {
     if (path == nullptr) return false;
     struct stat target {};
     struct stat wrapper {};
     if (stat(path, &target) != 0) return false;
-    if (stat(is64 ? kWrapper64 : kWrapper32, &wrapper) != 0) return false;
+    if (stat(kWrapper64, &wrapper) != 0) return false;
     return target.st_dev == wrapper.st_dev && target.st_ino == wrapper.st_ino;
 }
 
-bool WrapperReady(bool is64) {
+bool WrapperReady() {
     struct stat wrapper {};
-    return stat(is64 ? kWrapper64 : kWrapper32, &wrapper) == 0;
+    return stat(kWrapper64, &wrapper) == 0;
 }
 
 bool BuildEnv(char *const env_in[], const char *cmd, TransformBuffers &buffers) {
@@ -221,7 +224,7 @@ bool BuildEnv(char *const env_in[], const char *cmd, TransformBuffers &buffers) 
     return true;
 }
 
-bool Build(const char *path, char *const argv_in[], char *const env_in[], bool is64,
+bool Build(const char *path, char *const argv_in[], char *const env_in[],
            TransformBuffers &buffers) {
     if (argv_in == nullptr) return false;
 
@@ -242,7 +245,7 @@ bool Build(const char *path, char *const argv_in[], char *const env_in[], bool i
     }
     buffers.argv[argc] = nullptr;
 
-    buffers.path = is64 ? kWrapper64 : kWrapper32;
+    buffers.path = kWrapper64;
     return BuildEnv(env_in, cmd, buffers);
 }
 
@@ -270,18 +273,17 @@ bool BuildArtExec(const char *path, char *const argv_in[], char *const env_in[],
 
     const char *target = argv_in[separator + 1];
     if (target == nullptr || strstr(target, "dex2oat") == nullptr) return false;
-    bool is64 = Is64BitExecutable(target, nullptr);
-    if (WrapperMounted(target, is64)) return false;
-    if (!WrapperReady(is64)) return false;
+    if (!Is64BitExecutable(target, nullptr)) return false;
+    if (WrapperMounted(target)) return false;
+    if (!WrapperReady()) return false;
 
-    const char *wrapper = is64 ? kWrapper64 : kWrapper32;
-    const char *exec_target = wrapper;
+    const char *exec_target = kWrapper64;
 
     // art_exec runs with --drop-capabilities as non-root uid `artd`, which loses
     // CAP_DAC_READ_SEARCH before calling execv. Open the wrapper beforehand while
     // artd still has capabilities and hand art_exec an inherited /proc/self/fd/
     // path via --keep-fds so execv succeeds even when /data/adb is 0700.
-    int fd = open(wrapper, O_RDONLY);
+    int fd = open(kWrapper64, O_RDONLY);
     if (fd >= 0) {
         buffers.wrapper_fd = fd;
         int n_path = snprintf(buffers.fd_path, sizeof(buffers.fd_path), "/proc/self/fd/%d", fd);
@@ -334,10 +336,10 @@ bool Transform(const char *path, char *const argv_in[], char *const env_in[],
                TransformBuffers &buffers) {
     buffers.path = path;
     if (IsDex2Oat(path, argv_in)) {
-        bool is64 = Is64BitExecutable(path, argv_in);
-        if (WrapperMounted(path, is64)) return false;
-        if (!WrapperReady(is64)) return false;
-        return Build(path, argv_in, env_in, is64, buffers);
+        if (!Is64BitExecutable(path, argv_in)) return false;
+        if (WrapperMounted(path)) return false;
+        if (!WrapperReady()) return false;
+        return Build(path, argv_in, env_in, buffers);
     }
     if (IsArtExec(path, argv_in)) return BuildArtExec(path, argv_in, env_in, buffers);
     return false;

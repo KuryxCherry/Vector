@@ -32,13 +32,12 @@ val DEX2OAT_CRASHED = IManagerService.DEX2OAT_CRASHED
 val DEX2OAT_INJECTED = IManagerService.DEX2OAT_INJECTED
 
 object Dex2OatServer {
-  private const val WRAPPER32 = "bin/dex2oat32"
   private const val WRAPPER64 = "bin/dex2oat64"
-  private const val HOOKER32 = "bin/liboat_hook32.so"
   private const val HOOKER64 = "bin/liboat_hook64.so"
 
-  private val dex2oatArray = arrayOfNulls<String>(6)
-  private val fdArray = arrayOfNulls<FileDescriptor>(6)
+  // 0 = 64-bit release dex2oat, 1 = 64-bit debug dex2oatd, 2 = liboat_hook64.so
+  private val dex2oatArray = arrayOfNulls<String>(3)
+  private val fdArray = arrayOfNulls<FileDescriptor>(3)
 
   @Volatile
   var compatibility = DEX2OAT_OK
@@ -47,8 +46,6 @@ object Dex2OatServer {
   private external fun doMountNative(
       enabled: Boolean,
       setFallbackProp: Boolean,
-      r32: String?,
-      d32: String?,
       r64: String?,
       d64: String?
   )
@@ -136,14 +133,11 @@ object Dex2OatServer {
       checkAndAddDex2Oat("/apex/com.android.runtime/bin/dex2oat64")
       checkAndAddDex2Oat("/apex/com.android.runtime/bin/dex2oatd64")
     } else {
-      checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oat32")
-      checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oatd32")
       checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oat64")
       checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oatd64")
     }
 
-    openDex2oat(4, "/data/adb/modules/zygisk_vector/bin/liboat_hook32.so")
-    openDex2oat(5, "/data/adb/modules/zygisk_vector/bin/liboat_hook64.so")
+    openDex2oat(2, "/data/adb/modules/zygisk_vector/bin/liboat_hook64.so")
   }
 
   private fun hasSePolicyErrors(): Boolean {
@@ -175,33 +169,31 @@ object Dex2OatServer {
                 header[3] != 'F'.code.toByte())
                 return
 
-            val is32Bit = header[4] == 1.toByte()
             val is64Bit = header[4] == 2.toByte()
+            if (!is64Bit) return
             val isDebug = path.contains("dex2oatd")
 
-            val index =
-                when {
-                  is32Bit -> if (isDebug) 1 else 0
-                  is64Bit -> if (isDebug) 3 else 2
-                  else -> -1
-                }
+            val index = if (isDebug) 1 else 0
 
-            if (index != -1 && dex2oatArray[index] == null) {
+            if (dex2oatArray[index] == null) {
               dex2oatArray[index] = path
               fdArray[index] = Os.open(path, OsConstants.O_RDONLY, 0)
               Log.i(TAG, "Detected $path -> Assigned Index $index")
             }
           }
         }
-        .onFailure { dex2oatArray[dex2oatArray.indexOf(path)] = null }
+        .onFailure {
+          val idx = dex2oatArray.indexOf(path)
+          if (idx >= 0) dex2oatArray[idx] = null
+        }
   }
 
   private fun notMounted(): Boolean {
-    for (i in 0 until 4) {
+    for (i in 0 until 2) {
       val bin = dex2oatArray[i] ?: continue
       try {
         val apex = Os.stat("/proc/1/root$bin")
-        val wrapper = Os.stat(if (i < 2) WRAPPER32 else WRAPPER64)
+        val wrapper = Os.stat(WRAPPER64)
         if (apex.st_dev != wrapper.st_dev || apex.st_ino != wrapper.st_ino) {
           return true
         }
@@ -213,8 +205,7 @@ object Dex2OatServer {
   }
 
   private fun doMount(enabled: Boolean, setFallbackProp: Boolean = !enabled) {
-    doMountNative(
-        enabled, setFallbackProp, dex2oatArray[0], dex2oatArray[1], dex2oatArray[2], dex2oatArray[3])
+    doMountNative(enabled, setFallbackProp, dex2oatArray[0], dex2oatArray[1])
   }
 
   private fun injectionTargetName(): String {
@@ -322,15 +313,12 @@ object Dex2OatServer {
     val dex2oatExec = "u:object_r:dex2oat_exec:s0"
 
     if (SELinux.checkSELinuxAccess("u:r:dex2oat:s0", dex2oatExec, "file", "execute_no_trans")) {
-      SELinux.setFileContext(WRAPPER32, dex2oatExec)
       SELinux.setFileContext(WRAPPER64, dex2oatExec)
       setSockCreateContext("u:r:dex2oat:s0")
     } else {
-      SELinux.setFileContext(WRAPPER32, xposedFile)
       SELinux.setFileContext(WRAPPER64, xposedFile)
       setSockCreateContext("u:r:installd:s0")
     }
-    SELinux.setFileContext(HOOKER32, xposedFile)
     SELinux.setFileContext(HOOKER64, xposedFile)
 
     runCatching {

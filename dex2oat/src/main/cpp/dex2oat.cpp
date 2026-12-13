@@ -20,19 +20,14 @@ extern "C" char **environ;
 #define AT_EMPTY_PATH 0x1000
 #endif
 
-#if defined(__LP64__)
-#define LP_SELECT(lp32, lp64) lp64
-#else
-#define LP_SELECT(lp32, lp64) lp32
+#if !defined(__aarch64__)
+#error "Only arm64-v8a is supported"
 #endif
 
 namespace {
 
 constexpr char kSockName[] = "5291374ceda0aef7c5d86cd2a4f6a3ac";
-
-int get_id_vec(bool is64, bool is_debug) {
-    return (static_cast<int>(is64) << 1) | static_cast<int>(is_debug);
-}
+constexpr int kHooker64Id = 2;
 
 ssize_t xrecvmsg(int sockfd, struct msghdr *msg) {
     ssize_t rec = recvmsg(sockfd, msg, MSG_WAITALL);
@@ -166,7 +161,7 @@ int main(int argc, char **argv) {
     int sock_fd = connect_daemon(sock, len);
     if (sock_fd < 0) return fallback(cmd, argv);
 
-    write_int(sock_fd, get_id_vec(LP_SELECT(false, true), is_debug));
+    write_int(sock_fd, is_debug ? 1 : 0);
     int stock_fd = recv_fd(sock_fd);
     read_int(sock_fd);
     close(sock_fd);
@@ -178,7 +173,7 @@ int main(int argc, char **argv) {
         return fallback(cmd, argv);
     }
 
-    write_int(sock_fd, LP_SELECT(4, 5));
+    write_int(sock_fd, kHooker64Id);
     int hooker_fd = recv_fd(sock_fd);
     read_int(sock_fd);
     close(sock_fd);

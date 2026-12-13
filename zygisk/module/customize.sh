@@ -65,71 +65,44 @@ if [ -d "$LSPOSED_DIR" ]; then
     ui_print "*********************************************************"
 fi
 
-# 1. Map architecture to standard ABI paths, eliminating duplicate logic
+# 1. Restrict installation to 64-bit ARM platforms
 case "$ARCH" in
-    arm|arm64)
-        ABI32="armeabi-v7a"
+    arm64)
         ABI64="arm64-v8a"
         ;;
-    x86|x64)
-        ABI32="x86"
-        ABI64="x86_64"
-        ;;
     *)
-        abort "! Unsupported platform: $ARCH"
+        abort "! Unsupported platform: $ARCH (arm64-v8a only)"
         ;;
 esac
-ui_print "- Device platform: $ARCH ($ABI32 / $ABI64)"
+[ "$IS64BIT" = true ] || abort "! Unsupported platform: 32-bit only ($ARCH)"
+ui_print "- Device platform: $ARCH ($ABI64)"
 
 ui_print "- Extracting root module files"
 for file in module.prop action.sh service.sh uninstall.sh sepolicy.rule framework/vector.dex cli daemon.apk daemon manager.apk; do
     extract "$ZIPFILE" "$file" "$MODPATH"
 done
 
-if [ "$IS64BIT" = true ]; then
-    extract "$ZIPFILE" "zn_modules.$ABI64.txt" "$MODPATH"
-    mv "$MODPATH/zn_modules.$ABI64.txt" "$MODPATH/zn_modules.txt"
-else
-    extract "$ZIPFILE" "zn_modules.$ABI32.txt" "$MODPATH"
-    mv "$MODPATH/zn_modules.$ABI32.txt" "$MODPATH/zn_modules.txt"
-fi
+extract "$ZIPFILE" "zn_modules.$ABI64.txt" "$MODPATH"
+mv "$MODPATH/zn_modules.$ABI64.txt" "$MODPATH/zn_modules.txt"
 
-ui_print "- Extracting Zygisk libraries"
+ui_print "- Extracting Zygisk library"
 mkdir -p "$MODPATH/zygisk"
-
-# Extract 32-bit lib
-extract "$ZIPFILE" "lib/$ABI32/libzygisk.so" "$MODPATH/zygisk" true
-mv "$MODPATH/zygisk/libzygisk.so" "$MODPATH/zygisk/${ABI32}.so"
-
-# Extract 64-bit lib if supported
-if [ "$IS64BIT" = true ]; then
-    extract "$ZIPFILE" "lib/$ABI64/libzygisk.so" "$MODPATH/zygisk" true
-    mv "$MODPATH/zygisk/libzygisk.so" "$MODPATH/zygisk/${ABI64}.so"
-fi
+extract "$ZIPFILE" "lib/$ABI64/libzygisk.so" "$MODPATH/zygisk" true
+mv "$MODPATH/zygisk/libzygisk.so" "$MODPATH/zygisk/${ABI64}.so"
 
 if [ "$API" -ge 29 ]; then
     ui_print "- Extracting dex2oat binaries"
     mkdir -p "$MODPATH/bin"
 
-    # Extract 32-bit binaries
-    extract "$ZIPFILE" "bin/$ABI32/dex2oat" "$MODPATH/bin" true
-    extract "$ZIPFILE" "bin/$ABI32/liboat_hook.so" "$MODPATH/bin" true
-    mv "$MODPATH/bin/dex2oat" "$MODPATH/bin/dex2oat32"
-    mv "$MODPATH/bin/liboat_hook.so" "$MODPATH/bin/liboat_hook32.so"
-
-    # Extract 64-bit binaries
-    if [ "$IS64BIT" = true ]; then
-        extract "$ZIPFILE" "bin/$ABI64/dex2oat" "$MODPATH/bin" true
-        extract "$ZIPFILE" "bin/$ABI64/liboat_hook.so" "$MODPATH/bin" true
-        mv "$MODPATH/bin/dex2oat" "$MODPATH/bin/dex2oat64"
-        mv "$MODPATH/bin/liboat_hook.so" "$MODPATH/bin/liboat_hook64.so"
-    fi
+    extract "$ZIPFILE" "bin/$ABI64/dex2oat" "$MODPATH/bin" true
+    extract "$ZIPFILE" "bin/$ABI64/liboat_hook.so" "$MODPATH/bin" true
+    mv "$MODPATH/bin/dex2oat" "$MODPATH/bin/dex2oat64"
+    mv "$MODPATH/bin/liboat_hook.so" "$MODPATH/bin/liboat_hook64.so"
 
     ui_print "- Patching binaries for anti-detection"
     DEV_PATH=$(tr -dc 'a-z0-9' </dev/urandom | head -c 32)
     # Patch only if the file successfully exists
     [ -f "$MODPATH/daemon.apk" ] && sed -i "s/5291374ceda0aef7c5d86cd2a4f6a3ac/$DEV_PATH/g" "$MODPATH/daemon.apk"
-    [ -f "$MODPATH/bin/dex2oat32" ] && sed -i "s/5291374ceda0aef7c5d86cd2a4f6a3ac/$DEV_PATH/" "$MODPATH/bin/dex2oat32"
     [ -f "$MODPATH/bin/dex2oat64" ] && sed -i "s/5291374ceda0aef7c5d86cd2a4f6a3ac/$DEV_PATH/" "$MODPATH/bin/dex2oat64"
 else
     extract "$ZIPFILE" 'system.prop' "$MODPATH"

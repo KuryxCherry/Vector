@@ -21,18 +21,12 @@ struct UniqueFd {
 };
 
 extern "C" JNIEXPORT void JNICALL Java_org_matrix_vector_daemon_env_Dex2OatServer_doMountNative(
-    JNIEnv *env, jobject, jboolean enabled, jboolean setFallbackProp, jstring r32, jstring d32,
-    jstring r64, jstring d64) {
-    char dex2oat32[PATH_MAX], dex2oat64[PATH_MAX];
-    if (realpath("bin/dex2oat32", dex2oat32) == nullptr) {
-        PLOGE("resolve realpath for bin/dex2oat32");
-    }
-    if (realpath("bin/dex2oat64", dex2oat64) == nullptr) {
+    JNIEnv *env, jobject, jboolean enabled, jboolean setFallbackProp, jstring r64, jstring d64) {
+    char dex2oat64[PATH_MAX] = {};
+    if ((r64 || d64) && realpath("bin/dex2oat64", dex2oat64) == nullptr) {
         PLOGE("resolve realpath for bin/dex2oat64");
     }
 
-    const char *r32p = r32 ? env->GetStringUTFChars(r32, nullptr) : nullptr;
-    const char *d32p = d32 ? env->GetStringUTFChars(d32, nullptr) : nullptr;
     const char *r64p = r64 ? env->GetStringUTFChars(r64, nullptr) : nullptr;
     const char *d64p = d64 ? env->GetStringUTFChars(d64, nullptr) : nullptr;
 
@@ -41,8 +35,6 @@ extern "C" JNIEXPORT void JNICALL Java_org_matrix_vector_daemon_env_Dex2OatServe
         waitpid(pid, nullptr, 0);
 
         // Safely release JNI strings in the parent
-        if (r32p) env->ReleaseStringUTFChars(r32, r32p);
-        if (d32p) env->ReleaseStringUTFChars(d32, d32p);
         if (r64p) env->ReleaseStringUTFChars(r64, r64p);
         if (d64p) env->ReleaseStringUTFChars(d64, d64p);
     } else if (pid == 0) {  // Child process
@@ -53,27 +45,17 @@ extern "C" JNIEXPORT void JNICALL Java_org_matrix_vector_daemon_env_Dex2OatServe
 
         if (enabled) {
             LOGI("Enable dex2oat wrapper");
-            if (r32p) {
-                mount(dex2oat32, r32p, nullptr, MS_BIND, nullptr);
-                mount(nullptr, r32p, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
-            }
-            if (d32p) {
-                mount(dex2oat32, d32p, nullptr, MS_BIND, nullptr);
-                mount(nullptr, d32p, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
-            }
-            if (r64p) {
+            if (r64p && dex2oat64[0]) {
                 mount(dex2oat64, r64p, nullptr, MS_BIND, nullptr);
                 mount(nullptr, r64p, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
             }
-            if (d64p) {
+            if (d64p && dex2oat64[0]) {
                 mount(dex2oat64, d64p, nullptr, MS_BIND, nullptr);
                 mount(nullptr, d64p, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
             }
             execlp("resetprop", "resetprop", "--delete", "dalvik.vm.dex2oat-flags", nullptr);
         } else {
             LOGI("Disable dex2oat wrapper");
-            if (r32p) umount(r32p);
-            if (d32p) umount(d32p);
             if (r64p) umount(r64p);
             if (d64p) umount(d64p);
             if (setFallbackProp) {
