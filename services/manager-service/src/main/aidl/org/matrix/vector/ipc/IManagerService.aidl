@@ -239,6 +239,12 @@ interface IManagerService {
      */
     const int DEX2OAT_SEPOLICY_INCORRECT = 4;
 
+    /**
+     * Dex2oat is redirected via native injection inside {@code artd} or {@code installd},
+     * avoiding any global {@code dex2oat} bind mount.
+     */
+    const int DEX2OAT_INJECTED = 5;
+
     // ---- module configuration ---------------------------------------------------------------------
 
     /**
