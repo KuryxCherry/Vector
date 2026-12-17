@@ -1,12 +1,8 @@
 name: Core
 
+# GitHub is a mirror only; builds run on CNB. Manual dispatch here is a backup.
 on:
   workflow_dispatch:
-  push:
-    branches: [ master ]
-    tags: [ v* ]
-  pull_request:
-  merge_group:
 
 jobs:
   build:
